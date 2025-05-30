@@ -1,0 +1,59 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  apiKey    String   @unique
+  domains   Domain[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Domain {
+  id        String   @id @default(uuid())
+  value     String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  files     File[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([value, userId])
+  @@index([userId])
+  @@index([value])
+}
+
+model File {
+  id          String   @id @default(uuid())
+  domain      Domain   @relation(fields: [domainId], references: [id], onDelete: Cascade)
+  domainId    String
+  type        FileType
+  dropboxId   String
+  fileName    String
+  mimeType    String   // e.g., "image/jpeg", "application/pdf"
+  uploadedAt  DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  isPublic    Boolean  @default(false)
+  metadata    Json?    // For storing additional file metadata
+
+  @@index([domainId])
+  @@index([uploadedAt])
+  @@index([type])
+  @@index([mimeType])
+  @@index([isPublic])
+}
+
+enum FileType {
+  IMAGE
+  DOCUMENT
+  VIDEO
+  AUDIO
+  OTHER
+}
