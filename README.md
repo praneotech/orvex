@@ -45,6 +45,34 @@ The production server will:
 - Use production environment variables
 - Have better performance and security settings
 
+### Running in Background with PM2
+For production deployments, it's recommended to use PM2 to run the application in the background:
+
+```bash
+# Install PM2 globally
+npm install -g pm2
+
+# Start the application with PM2
+pm2 start dist/index.js --name "internal-image-server"
+
+# Other useful PM2 commands
+pm2 list                    # List all processes
+pm2 logs internal-image-server  # View logs
+pm2 stop internal-image-server  # Stop the application
+pm2 restart internal-image-server  # Restart the application
+pm2 delete internal-image-server  # Remove from PM2
+pm2 save                    # Save the current process list
+pm2 startup                 # Generate startup script
+```
+
+PM2 provides:
+- Process management and monitoring
+- Automatic restarts on crashes
+- Load balancing (if needed)
+- Log management
+- Startup script generation
+- Process metrics
+
 ### Environment Variables
 Make sure your `.env` file is properly configured before running the application:
 
