@@ -35,7 +35,8 @@ model File {
   domain      Domain   @relation(fields: [domainId], references: [id], onDelete: Cascade)
   domainId    String
   type        FileType
-  dropboxId   String
+  storageProvider StorageProvider @default(DROPBOX)
+  storageId   String   // File ID in the storage provider (Dropbox path or Google Drive ID)
   fileName    String
   mimeType    String   // e.g., "image/jpeg", "application/pdf"
   uploadedAt  DateTime @default(now())
@@ -48,6 +49,7 @@ model File {
   @@index([type])
   @@index([mimeType])
   @@index([isPublic])
+  @@index([storageProvider])
 }
 
 enum FileType {
@@ -56,4 +58,9 @@ enum FileType {
   VIDEO
   AUDIO
   OTHER
+}
+
+enum StorageProvider {
+  DROPBOX
+  GOOGLE_DRIVE
 }

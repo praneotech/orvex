@@ -1,0 +1,360 @@
+import { google } from 'googleapis';
+import { Readable } from 'stream';
+import dotenv from 'dotenv';
+
+dotenv.config();
+
+interface Config {
+  googleClientId: string;
+  googleClientSecret: string;
+  googleRefreshToken: string;
+}
+
+interface FileMetadata {
+  id: string;
+  name: string;
+  size: number;
+  mimeType: string;
+  webViewLink?: string;
+  [key: string]: any;
+}
+
+interface UploadResponse {
+  success: boolean;
+  path?: string;
+  error?: string;
+  metadata?: {
+    size: number;
+    mimeType?: string;
+    [key: string]: any;
+  };
+}
+
+class GoogleDriveService {
+  private static instance: GoogleDriveService;
+  private drive: any = null;
+  private config: Config;
+
+  private constructor() {
+    try {
+      const clientId = process.env.GOOGLE_CLIENT_ID;
+      const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+      const refreshToken = process.env.GOOGLE_REFRESH_TOKEN;
+
+      if (!clientId) {
+        throw new Error('GOOGLE_CLIENT_ID is not set in environment variables');
+      }
+      if (!clientSecret) {
+        throw new Error('GOOGLE_CLIENT_SECRET is not set in environment variables');
+      }
+      if (!refreshToken) {
+        throw new Error('GOOGLE_REFRESH_TOKEN is not set in environment variables');
+      }
+
+      this.config = {
+        googleClientId: clientId,
+        googleClientSecret: clientSecret,
+        googleRefreshToken: refreshToken
+      };
+
+      this.initializeDrive();
+    } catch (error: any) {
+      throw new Error(`Failed to initialize Google Drive service: ${error.message}`);
+    }
+  }
+
+  private async initializeDrive() {
+    try {
+      const oauth2Client = new google.auth.OAuth2(
+        this.config.googleClientId,
+        this.config.googleClientSecret
+      );
+
+      oauth2Client.setCredentials({
+        refresh_token: this.config.googleRefreshToken
+      });
+
+      this.drive = google.drive({ version: 'v3', auth: oauth2Client });
+    } catch (error: any) {
+      throw new Error(`Failed to initialize Google Drive client: ${error.message}`);
+    }
+  }
+
+  public static getInstance(): GoogleDriveService {
+    if (!GoogleDriveService.instance) {
+      GoogleDriveService.instance = new GoogleDriveService();
+    }
+    return GoogleDriveService.instance;
+  }
+
+  public async createFolder(folderPath: string): Promise<{ success: boolean; path?: string; error?: string }> {
+    try {
+      if (!this.drive) {
+        throw new Error('Google Drive client not initialized');
+      }
+
+      // Parse the path to get folder name and parent folder
+      const pathParts = folderPath.split('/').filter(part => part.length > 0);
+      const folderName = pathParts[pathParts.length - 1];
+      const parentPath = pathParts.slice(0, -1).join('/');
+
+      let parentId = 'root'; // Default to root folder
+
+      // If there's a parent path, find or create the parent folder
+      if (parentPath) {
+        const parentResult = await this.createFolder('/' + parentPath);
+        if (!parentResult.success) {
+          return parentResult;
+        }
+        parentId = parentResult.path || 'root';
+      }
+
+      // Check if folder already exists
+      const existingFolder = await this.drive.files.list({
+        q: `name='${folderName}' and mimeType='application/vnd.google-apps.folder' and '${parentId}' in parents and trashed=false`,
+        fields: 'files(id, name)',
+        spaces: 'drive'
+      });
+
+      if (existingFolder.data.files && existingFolder.data.files.length > 0) {
+        return { success: true, path: existingFolder.data.files[0].id };
+      }
+
+      // Create the folder
+      const folderMetadata = {
+        name: folderName,
+        mimeType: 'application/vnd.google-apps.folder',
+        parents: [parentId]
+      };
+
+      const folder = await this.drive.files.create({
+        requestBody: folderMetadata,
+        fields: 'id, name'
+      });
+
+      return { success: true, path: folder.data.id };
+    } catch (error: any) {
+      console.error('Failed to create folder in Google Drive:', error);
+      return { success: false, error: 'Failed to create folder in Google Drive' };
+    }
+  }
+
+  public async uploadFile(filePath: string, fileContent: Buffer, mimeType?: string): Promise<UploadResponse> {
+    try {
+      if (!this.drive) {
+        throw new Error('Google Drive client not initialized');
+      }
+
+      if (!filePath || !fileContent) {
+        throw new Error('File path and content are required');
+      }
+
+      // Parse the path to get file name and parent folder
+      const pathParts = filePath.split('/').filter(part => part.length > 0);
+      const fileName = pathParts[pathParts.length - 1];
+      const parentPath = pathParts.slice(0, -1).join('/');
+
+      let parentId = 'root'; // Default to root folder
+
+      // If there's a parent path, find or create the parent folder
+      if (parentPath) {
+        const parentResult = await this.createFolder('/' + parentPath);
+        if (!parentResult.success) {
+          return { success: false, error: parentResult.error };
+        }
+        parentId = parentResult.path || 'root';
+      }
+
+      // Check if file already exists
+      const existingFile = await this.drive.files.list({
+        q: `name='${fileName}' and '${parentId}' in parents and trashed=false`,
+        fields: 'files(id, name)',
+        spaces: 'drive'
+      });
+
+      let fileId: string | undefined;
+
+      if (existingFile.data.files && existingFile.data.files.length > 0) {
+        fileId = existingFile.data.files[0].id;
+      }
+
+      // Create readable stream from buffer
+      const stream = new Readable();
+      stream.push(fileContent);
+      stream.push(null);
+
+      const fileMetadata = {
+        name: fileName,
+        parents: [parentId]
+      };
+
+      const media = {
+        mimeType: mimeType || 'application/octet-stream',
+        body: stream
+      };
+
+      let response;
+      if (fileId) {
+        // Update existing file
+        response = await this.drive.files.update({
+          fileId: fileId,
+          requestBody: fileMetadata,
+          media: media,
+          fields: 'id, name, size, mimeType, webViewLink'
+        });
+      } else {
+        // Create new file
+        response = await this.drive.files.create({
+          requestBody: fileMetadata,
+          media: media,
+          fields: 'id, name, size, mimeType, webViewLink'
+        });
+      }
+
+      return { 
+        success: true, 
+        path: response.data.id,
+        metadata: {
+          size: parseInt(response.data.size || '0'),
+          mimeType: response.data.mimeType,
+          webViewLink: response.data.webViewLink
+        }
+      };
+    } catch (error: any) {
+      console.error('Failed to upload file to Google Drive:', error);
+      return { 
+        success: false, 
+        error: error.message || 'Failed to upload file to Google Drive' 
+      };
+    }
+  }
+
+  public async getUrl(fileId: string): Promise<{ success: boolean; error?: string; link?: string; metadata?: FileMetadata }> {
+    try {
+      if (!this.drive) {
+        throw new Error('Google Drive client not initialized');
+      }
+
+      if (!fileId) {
+        throw new Error('File ID is required');
+      }
+
+      // Get file metadata
+      const file = await this.drive.files.get({
+        fileId: fileId,
+        fields: 'id, name, size, mimeType, webViewLink'
+      });
+
+      // Generate a temporary download link
+      const response = await this.drive.files.get({
+        fileId: fileId,
+        alt: 'media'
+      }, {
+        responseType: 'stream'
+      });
+
+      // For Google Drive, we'll use the webViewLink as the public URL
+      // Note: This requires the file to be publicly accessible
+      const publicUrl = file.data.webViewLink;
+
+      if (!publicUrl) {
+        // If no public URL, we need to make the file publicly accessible
+        await this.drive.permissions.create({
+          fileId: fileId,
+          requestBody: {
+            role: 'reader',
+            type: 'anyone'
+          }
+        });
+
+        // Get the updated file with public URL
+        const updatedFile = await this.drive.files.get({
+          fileId: fileId,
+          fields: 'id, name, size, mimeType, webViewLink'
+        });
+
+        return { 
+          success: true, 
+          link: updatedFile.data.webViewLink,
+          metadata: updatedFile.data as FileMetadata
+        };
+      }
+
+      return { 
+        success: true, 
+        link: publicUrl,
+        metadata: file.data as FileMetadata
+      };
+    } catch (error: any) {
+      console.error('Failed to get file URL from Google Drive:', error);
+      return { 
+        success: false, 
+        error: error.message || 'Failed to get file URL from Google Drive' 
+      };
+    }
+  }
+
+  public async deleteFile(fileId: string): Promise<{ success: boolean; error?: string; metadata?: FileMetadata }> {
+    try {
+      if (!this.drive) {
+        throw new Error('Google Drive client not initialized');
+      }
+
+      if (!fileId) {
+        throw new Error('File ID is required');
+      }
+
+      // Get file metadata before deletion
+      const file = await this.drive.files.get({
+        fileId: fileId,
+        fields: 'id, name, size, mimeType'
+      });
+
+      // Delete the file (move to trash)
+      await this.drive.files.delete({
+        fileId: fileId
+      });
+
+      return { 
+        success: true, 
+        metadata: file.data as FileMetadata
+      };
+    } catch (error: any) {
+      console.error('Failed to delete file from Google Drive:', error);
+      return { 
+        success: false, 
+        error: error.message || 'Failed to delete file from Google Drive' 
+      };
+    }
+  }
+
+  public async getFileMetadata(fileId: string): Promise<{ success: boolean; error?: string; metadata?: FileMetadata }> {
+    try {
+      if (!this.drive) {
+        throw new Error('Google Drive client not initialized');
+      }
+
+      if (!fileId) {
+        throw new Error('File ID is required');
+      }
+
+      const file = await this.drive.files.get({
+        fileId: fileId,
+        fields: 'id, name, size, mimeType, webViewLink, createdTime, modifiedTime'
+      });
+
+      return { 
+        success: true, 
+        metadata: file.data as FileMetadata
+      };
+    } catch (error: any) {
+      console.error('Failed to get file metadata from Google Drive:', error);
+      return { 
+        success: false, 
+        error: error.message || 'Failed to get file metadata from Google Drive' 
+      };
+    }
+  }
+}
+
+export default GoogleDriveService.getInstance(); 

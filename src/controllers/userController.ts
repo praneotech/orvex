@@ -2,8 +2,8 @@
 import { Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import prisma from '../db';
-import dropboxService from '../services/dropboxService';
-import { Prisma } from '@prisma/client';
+import storageService from '../services/storageService';
+import { Prisma, StorageProvider } from '@prisma/client';
 import { normalizeDomains } from '../utils/domainUtils';
 
 interface CreateUserRequest {
@@ -72,12 +72,27 @@ export const createUser = async (req: Request, res: Response): Promise<void> => 
       });
 
       try {
-        // Create folder in Dropbox with leading slash
-        const folderInfo = await dropboxService.createFolder(`/${user.id}`);
+        // Create folder in storage providers
+        const folderPromises = storageService.getSupportedProviders().map(provider =>
+          storageService.createFolder(provider, `/${user.id}`)
+        );
+        const folderResults = await Promise.allSettled(folderPromises);
+        
+        const folderInfo = {
+          success: true,
+          results: folderResults.map((result, index) => ({
+            provider: storageService.getSupportedProviders()[index],
+            success: result.status === 'fulfilled' && result.value.success,
+            path: result.status === 'fulfilled' ? result.value.path : undefined,
+            error: result.status === 'rejected' ? result.reason?.message : 
+                   (result.status === 'fulfilled' && !result.value.success) ? result.value.error : undefined
+          }))
+        };
+        
         return { user, folderInfo };
       } catch (folderError) {
-        console.error('Dropbox folder creation failed:', folderError);
-        throw new Error('Failed to create Dropbox folder');
+        console.error('Storage folder creation failed:', folderError);
+        throw new Error('Failed to create storage folders');
       }
     });
 

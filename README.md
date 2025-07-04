@@ -1,26 +1,120 @@
 # Internal Image Server
 
-## Steps
+A modern image and file server with support for multiple cloud storage providers (Dropbox and Google Drive).
 
-- Setup the `.env` file.
+## Features
 
-- First, run the `docker-pg.sh` file using `./docker-pg.sh`. If there is a permission denied error, then first run `chmod +x docker-pg.sh` followed by `./docker-pg.sh`.
+- **Multi-Provider Storage**: Support for both Dropbox and Google Drive
+- **Domain-Based Authentication**: Secure API access with domain validation
+- **File Management**: Upload, download, delete, and list files
+- **User Management**: Create users and manage their domains
+- **RESTful API**: Clean and intuitive API endpoints
+- **TypeScript**: Full TypeScript support with type safety
+- **PostgreSQL**: Robust database with Prisma ORM
 
-- After that, let's setup the database.
+## Quick Start
+
+### 1. Environment Setup
+
+Copy the example environment file and configure your settings:
+
+```bash
+cp example.txt .env
+```
+
+Edit the `.env` file with your actual values (see [Environment Variables](#environment-variables) section).
+
+### 2. Database Setup
+
+Start the PostgreSQL database:
+
+```bash
+# Make the script executable if needed
+chmod +x docker-pg.sh
+
+# Start PostgreSQL container
+./docker-pg.sh
+```
+
+Setup the database schema:
 
 ```bash
 npx prisma generate
 npx prisma db push
 ```
 
-- Now, run the `dev` or `build` commands.
+### 3. Install Dependencies
+
+```bash
+npm install
+```
+
+### 4. Run the Application
+
 ```bash
 # For development
 npm run dev
 
 # For production build
 npm run build
+npm start
 ```
+
+## Storage Provider Setup
+
+### Dropbox Setup
+
+1. Go to [Dropbox App Console](https://www.dropbox.com/developers/apps)
+2. Create a new app with "Full Dropbox" access
+3. Generate an access token or refresh token
+4. Add the credentials to your `.env` file:
+   ```
+   DROPBOX_APP_KEY=your_app_key
+   DROPBOX_APP_SECRET=your_app_secret
+   DROPBOX_REFRESH_TOKEN=your_refresh_token
+   ```
+
+### Google Drive Setup
+
+1. Go to [Google Cloud Console](https://console.cloud.google.com/)
+2. Create a new project or select existing one
+3. Enable the Google Drive API
+4. Create OAuth 2.0 credentials
+5. Generate a refresh token using the OAuth flow
+6. Add the credentials to your `.env` file:
+   ```
+   GOOGLE_CLIENT_ID=your_client_id
+   GOOGLE_CLIENT_SECRET=your_client_secret
+   GOOGLE_REFRESH_TOKEN=your_refresh_token
+   ```
+
+**Note**: For Google Drive, you'll need to complete the OAuth 2.0 flow to get a refresh token. You can use the provided setup script or tools like [Google OAuth Playground](https://developers.google.com/oauthplayground/).
+
+### Quick Google Drive Setup
+
+Use the provided setup script to get your Google Drive credentials:
+
+```bash
+npm run setup-google-drive
+```
+
+This script will guide you through the OAuth flow and provide the necessary credentials for your `.env` file.
+
+## Environment Variables
+
+| Variable | Description | Required | Default |
+|----------|-------------|----------|---------|
+| `DATABASE_URL` | PostgreSQL connection string | Yes | - |
+| `PORT` | Server port | No | 3000 |
+| `DROPBOX_APP_KEY` | Dropbox app key | Yes* | - |
+| `DROPBOX_APP_SECRET` | Dropbox app secret | Yes* | - |
+| `DROPBOX_REFRESH_TOKEN` | Dropbox refresh token | Yes* | - |
+| `GOOGLE_CLIENT_ID` | Google OAuth client ID | Yes* | - |
+| `GOOGLE_CLIENT_SECRET` | Google OAuth client secret | Yes* | - |
+| `GOOGLE_REFRESH_TOKEN` | Google OAuth refresh token | Yes* | - |
+| `DEFAULT_STORAGE_PROVIDER` | Default storage provider | No | DROPBOX |
+
+*At least one storage provider must be configured.
 
 ## Running the Application
 

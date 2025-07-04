@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
-import { FileType, Domain } from '@prisma/client';
+import { FileType, Domain, StorageProvider } from '@prisma/client';
 import prisma from '../db';
-import dropboxService from '../services/dropboxService';
+import storageService from '../services/storageService';
 import { v4 as uuidv4 } from 'uuid';
 
 // POST /api/files/upload
@@ -68,26 +68,38 @@ export const uploadFile = async (req: any, res: Response): Promise<void> => {
     const fileExtension = originalname.split('.').pop()?.toLowerCase() || '';
     const dropboxFileName = `${fileId}.${fileExtension}`;
 
-    // Upload to Dropbox
-    const dropboxPath = `/${req.user.id}/${userDomain.id}/${dropboxFileName}`;
-    const dropboxResponse = await dropboxService.uploadFile(dropboxPath, buffer);
+    // Determine storage provider (can be made configurable via request or user preference)
+    const storageProvider = (req.body.storageProvider as StorageProvider) || StorageProvider.DROPBOX;
+    
+    if (!storageService.isProviderSupported(storageProvider)) {
+      res.status(400).json({
+        error: 'Unsupported storage provider',
+        supportedProviders: storageService.getSupportedProviders()
+      });
+      return;
+    }
 
-    if (!dropboxResponse.success) {
+    // Upload to storage provider
+    const storagePath = `/${req.user.id}/${userDomain.id}/${dropboxFileName}`;
+    const uploadResponse = await storageService.uploadFile(storageProvider, storagePath, buffer, mimetype);
+
+    if (!uploadResponse.success) {
       res.status(500).json({
         error: 'Failed to upload file to storage',
-        details: dropboxResponse.error
+        details: uploadResponse.error
       });
       return;
     }
 
     // Create file record in database
-    if (dropboxResponse.path) {
+    if (uploadResponse.path) {
       const file = await prisma.file.create({
         data: {
           id: fileId,
           domainId: userDomain.id,
           type: fileType,
-          dropboxId: dropboxResponse.path,
+          storageProvider: storageProvider,
+          storageId: uploadResponse.path,
           fileName: originalname,
           mimeType: mimetype,
           isPublic: false, // Default to private
@@ -113,7 +125,8 @@ export const uploadFile = async (req: any, res: Response): Promise<void> => {
           size: size,
           metadata: file.metadata
         },
-        dropboxPath: dropboxPath
+        storageProvider: storageProvider,
+        storagePath: storagePath
       });
     }
 
@@ -184,12 +197,12 @@ export const deleteFile = async (req: any, res: Response): Promise<void> => {
       return;
     }
 
-    // Delete from Dropbox
-    const dropboxResponse = await dropboxService.deleteFile(file.dropboxId);
-    if (!dropboxResponse.success) {
+    // Delete from storage provider
+    const deleteResponse = await storageService.deleteFile(file.storageProvider, file.storageId);
+    if (!deleteResponse.success) {
       res.status(500).json({
         error: 'Failed to delete file from storage',
-        details: dropboxResponse.error
+        details: deleteResponse.error
       });
       return;
     }
@@ -270,7 +283,8 @@ export const listFiles = async (req: any, res: Response): Promise<void> => {
           uploadedAt: true,
           isPublic: true,
           metadata: true,
-          dropboxId: true
+          storageProvider: true,
+          storageId: true
         }
       }),
       prisma.file.count({
@@ -345,18 +359,18 @@ export const getFileUrl = async (req: any, res: Response): Promise<void> => {
       return;
     }
 
-    // Get temporary URL from Dropbox
-    const dropboxResponse = await dropboxService.getUrl(file.dropboxId);
-    if (!dropboxResponse.success) {
+    // Get temporary URL from storage provider
+    const urlResponse = await storageService.getUrl(file.storageProvider, file.storageId);
+    if (!urlResponse.success) {
       res.status(500).json({
         error: 'Failed to get file URL',
-        details: dropboxResponse.error
+        details: urlResponse.error
       });
       return;
     }
 
     res.status(200).json({
-      url: dropboxResponse.link,
+      url: urlResponse.link,
       expiresAt: new Date(Date.now() + 4 * 60 * 60 * 1000), // 4 hours from now
       file: {
         id: file.id,
