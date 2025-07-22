@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { uploadFile, deleteFile, listFiles, getFileUrl } from '../controllers/fileController';
-import { validateApiKeyAndDomain } from '../middleware/authMiddleware';
+import { validateApiKey } from '../middleware/authMiddleware';
+import { listFolders } from '../controllers/fileController';
+
 
 const router = Router();
 
@@ -15,27 +17,32 @@ const upload = multer({
 
 // File upload route with authentication and file handling
 router.post('/upload', 
-  validateApiKeyAndDomain,
+  validateApiKey,
   upload.single('file'),
   uploadFile
 );
 
 // File delete route with authentication
 router.delete('/:fileId',
-  validateApiKeyAndDomain,
+  validateApiKey,
   deleteFile
 );
 
-// List files for a domain
+// List all files in a specific folder (?folder=xyz)
 router.get('/all',
-  validateApiKeyAndDomain,
+  validateApiKey,
   listFiles
 );
 
 // Get file URL
 router.get('/:fileId/url',
-  validateApiKeyAndDomain,
+  validateApiKey,
   getFileUrl
 );
 
+
+router.get('/folders',
+  validateApiKey,
+  listFolders
+);
 export default router; 

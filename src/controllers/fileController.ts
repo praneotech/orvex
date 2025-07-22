@@ -6,27 +6,48 @@ import { v4 as uuidv4 } from 'uuid';
 
 // POST /api/files/upload
 export const uploadFile = async (req: any, res: Response): Promise<void> => {
+  console.log(' [uploadFile] Request received');
+
   try {
     if (!req.file) {
       res.status(400).json({ error: 'No file provided' });
       return;
     }
+    console.log(' File Info:', {
+      originalname: req.file.originalname,
+      size: req.file.size,
+      mimetype: req.file.mimetype
+    });
 
     if (!req.user) {
       res.status(401).json({ error: 'User not authenticated' });
       return;
     }
+    console.log('User:', req.user);
 
     const { originalname, mimetype, buffer, size } = req.file;
-    const origin = req.get('origin') || req.get('host');
-    
-    if (!origin) {
-      res.status(400).json({ error: 'Origin is required' });
-      return;
-    }
 
-    // Extract domain from origin
-    const domain = origin.replace(/^(https?:\/\/)?(www\.)?/, '').replace(/\/+$/, '');
+    // Use ?folder param or default
+    const folder = (req.query.folder as string) || 'default';
+
+    // Ensure folder exists or create it
+    let folderRecord = await prisma.folder.findUnique({
+      where: {
+        name_userId: {
+          name: folder,
+          userId: req.user.id
+        }
+      }
+    });
+
+    if (!folderRecord) {
+      folderRecord = await prisma.folder.create({
+        data: {
+          name: folder,
+          userId: req.user.id
+        }
+      });
+    }
 
     // Validate file size (10MB limit)
     if (size > 10 * 1024 * 1024) {
@@ -37,13 +58,6 @@ export const uploadFile = async (req: any, res: Response): Promise<void> => {
     // Validate file name
     if (!originalname || originalname.length > 255) {
       res.status(400).json({ error: 'Invalid file name' });
-      return;
-    }
-
-    // Validate that the domain belongs to the user
-    const userDomain = req.user.domains.find((d: Domain) => d.value.toLowerCase() === domain.toLowerCase());
-    if (!userDomain) {
-      res.status(403).json({ error: 'Domain not authorized for this user' });
       return;
     }
 
@@ -68,9 +82,9 @@ export const uploadFile = async (req: any, res: Response): Promise<void> => {
     const fileExtension = originalname.split('.').pop()?.toLowerCase() || '';
     const dropboxFileName = `${fileId}.${fileExtension}`;
 
-    // Determine storage provider (can be made configurable via request or user preference)
+    // Determine storage provider
     const storageProvider = (req.body.storageProvider as StorageProvider) || StorageProvider.DROPBOX;
-    
+
     if (!storageService.isProviderSupported(storageProvider)) {
       res.status(400).json({
         error: 'Unsupported storage provider',
@@ -80,7 +94,15 @@ export const uploadFile = async (req: any, res: Response): Promise<void> => {
     }
 
     // Upload to storage provider
-    const storagePath = `/${req.user.id}/${userDomain.id}/${dropboxFileName}`;
+    const storagePath = `/${req.user.id}/${folder}/${dropboxFileName}`;
+
+    console.log('REQ.FILE DEBUG:', {
+      exists: !!req.file,
+      originalname: req.file?.originalname,
+      mimetype: req.file?.mimetype,
+      bufferLength: req.file?.buffer?.length
+    });
+
     const uploadResponse = await storageService.uploadFile(storageProvider, storagePath, buffer, mimetype);
 
     if (!uploadResponse.success) {
@@ -96,19 +118,24 @@ export const uploadFile = async (req: any, res: Response): Promise<void> => {
       const file = await prisma.file.create({
         data: {
           id: fileId,
-          domainId: userDomain.id,
+          folderId: folderRecord.id,
           type: fileType,
-          storageProvider: storageProvider,
+          storageProvider,
           storageId: uploadResponse.path,
           fileName: originalname,
           mimeType: mimetype,
           isPublic: false, // Default to private
           metadata: {
             originalName: originalname,
-            size: size,
+            size,
             uploadedAt: new Date().toISOString(),
             extension: fileExtension,
             dimensions: fileType === FileType.IMAGE ? await getImageDimensions(buffer) : undefined
+          }
+        },
+        include: {
+          folder: {
+            select: { name: true }
           }
         }
       });
@@ -122,11 +149,12 @@ export const uploadFile = async (req: any, res: Response): Promise<void> => {
           mimeType: file.mimeType,
           uploadedAt: file.uploadedAt,
           isPublic: file.isPublic,
-          size: size,
+          size,
+          folderName: file.folder?.name,
           metadata: file.metadata
         },
-        storageProvider: storageProvider,
-        storagePath: storagePath
+        storageProvider,
+        storagePath
       });
     }
 
@@ -138,6 +166,8 @@ export const uploadFile = async (req: any, res: Response): Promise<void> => {
     });
   }
 };
+
+
 
 // Helper function to get image dimensions
 async function getImageDimensions(buffer: Buffer): Promise<{ width: number; height: number } | undefined> {
@@ -154,7 +184,6 @@ async function getImageDimensions(buffer: Buffer): Promise<{ width: number; heig
   }
 }
 
-// DELETE /api/files/:fileId
 export const deleteFile = async (req: any, res: Response): Promise<void> => {
   try {
     if (!req.user) {
@@ -169,11 +198,11 @@ export const deleteFile = async (req: any, res: Response): Promise<void> => {
       return;
     }
 
-    // Find the file in database
+    // Find the file in database, including its folder
     const file = await prisma.file.findUnique({
       where: { id: fileId },
       include: {
-        domain: true
+        folder: true
       }
     });
 
@@ -182,18 +211,9 @@ export const deleteFile = async (req: any, res: Response): Promise<void> => {
       return;
     }
 
-    const origin = req.get('origin') || req.get('host');
-    
-    if (!origin) {
-      res.status(400).json({ error: 'Origin is required' });
-      return;
-    }
-    // Extract domain from origin
-    const domain = origin.replace(/^(https?:\/\/)?(www\.)?/, '').replace(/\/+$/, '');
-
-    const userDomain = req.user.domains.find((d: Domain) => d.value.toLowerCase() === domain.toLowerCase());
-    if (!userDomain) {
-      res.status(403).json({ error: 'Domain not authorized for this user' });
+    // Make sure the file belongs to the authenticated user via the folder
+    if (!file.folder || file.folder.userId !== req.user.id) {
+      res.status(403).json({ error: 'You do not have permission to delete this file' });
       return;
     }
 
@@ -234,44 +254,38 @@ export const deleteFile = async (req: any, res: Response): Promise<void> => {
   }
 };
 
-// GET /api/files/domain/:domainId
-export const listFiles = async (req: any, res: Response): Promise<void> => {
+
+ export const listFiles = async (req: any, res: Response): Promise<void> => {
   try {
     if (!req.user) {
       res.status(401).json({ error: 'User not authenticated' });
       return;
     }
 
-    const origin = req.get('origin') || req.get('host');
-    
-    if (!origin) {
-      res.status(400).json({ error: 'Origin is required' });
-      return;
-    }
-    // Extract domain from origin
-    const domain = origin.replace(/^(https?:\/\/)?(www\.)?/, '').replace(/\/+$/, '');
+    const folderName = (req.query.folder as string) || 'default';
 
-    const userDomain = req.user.domains.find((d: Domain) => d.value.toLowerCase() === domain.toLowerCase());
-    if (!userDomain) {
-      res.status(403).json({ error: 'Domain not authorized for this user' });
-      return;
-    }
+    // Get the folder by name and userId
+    const folder = await prisma.folder.findUnique({
+      where: {
+        name_userId: {
+          name: folderName,
+          userId: req.user.id
+        }
+      }
+    });
 
-    const domainId = userDomain.id;
-
-    if (!domainId) {
-      res.status(400).json({ error: 'Domain ID is required' });
+    if (!folder) {
+      res.status(404).json({ error: 'Folder not found' });
       return;
     }
 
-    // Get all files for the domain with pagination
     const page = parseInt(req.query.page as string) || 1;
     const limit = parseInt(req.query.limit as string) || 20;
     const skip = (page - 1) * limit;
 
     const [files, total] = await Promise.all([
       prisma.file.findMany({
-        where: { domainId },
+        where: { folderId: folder.id },
         orderBy: { uploadedAt: 'desc' },
         skip,
         take: limit,
@@ -288,7 +302,7 @@ export const listFiles = async (req: any, res: Response): Promise<void> => {
         }
       }),
       prisma.file.count({
-        where: { domainId }
+        where: { folderId: folder.id }
       })
     ]);
 
@@ -311,7 +325,8 @@ export const listFiles = async (req: any, res: Response): Promise<void> => {
   }
 };
 
-// GET /api/files/:fileId/url
+
+
 export const getFileUrl = async (req: any, res: Response): Promise<void> => {
   try {
     if (!req.user) {
@@ -321,24 +336,14 @@ export const getFileUrl = async (req: any, res: Response): Promise<void> => {
 
     const { fileId } = req.params;
 
-    const origin = req.get('origin') || req.get('host');
-    
-    if (!origin) {
-      res.status(400).json({ error: 'Origin is required' });
-      return;
-    }
-
     if (!fileId) {
       res.status(400).json({ error: 'File ID is required' });
       return;
     }
 
-    // Find the file in database
     const file = await prisma.file.findUnique({
       where: { id: fileId },
-      include: {
-        domain: true
-      }
+      include: { folder: true }
     });
 
     if (!file) {
@@ -346,20 +351,11 @@ export const getFileUrl = async (req: any, res: Response): Promise<void> => {
       return;
     }
 
-    // Extract domain from origin
-    const domain = origin.replace(/^(https?:\/\/)?(www\.)?/, '').replace(/\/+$/, '');
-
-    // Verify that the file belongs to one of the user's domains
-    const userDomain = req.user.domains.find((d: Domain) => 
-      d.id === file.domainId && d.value.toLowerCase() === domain.toLowerCase()
-    );
-
-    if (!userDomain) {
+    if (!file.folder || file.folder.userId !== req.user.id) {
       res.status(403).json({ error: 'You do not have permission to access this file' });
       return;
     }
 
-    // Get temporary URL from storage provider
     const urlResponse = await storageService.getUrl(file.storageProvider, file.storageId);
     if (!urlResponse.success) {
       res.status(500).json({
@@ -371,7 +367,7 @@ export const getFileUrl = async (req: any, res: Response): Promise<void> => {
 
     res.status(200).json({
       url: urlResponse.link,
-      expiresAt: new Date(Date.now() + 4 * 60 * 60 * 1000), // 4 hours from now
+      expiresAt: new Date(Date.now() + 4 * 60 * 60 * 1000),
       file: {
         id: file.id,
         fileName: file.fileName,
@@ -390,4 +386,35 @@ export const getFileUrl = async (req: any, res: Response): Promise<void> => {
       message: error instanceof Error ? error.message : 'Unknown error occurred'
     });
   }
-}; 
+};
+
+
+
+export const listFolders = async (req: any, res: Response): Promise<void> => {
+  try {
+    if (!req.user) {
+      res.status(401).json({ error: 'User not authenticated' });
+      return;
+    }
+
+    const folders = await prisma.folder.findMany({
+      where: { userId: req.user.id },
+      select: {
+        id: true,
+        name: true,
+        createdAt: true,
+        updatedAt: true
+      },
+      orderBy: { createdAt: 'asc' }
+    });
+
+    res.status(200).json({ folders });
+
+  } catch (error) {
+    console.error('Error listing folders:', error);
+    res.status(500).json({
+      error: 'Internal server error',
+      message: error instanceof Error ? error.message : 'Unknown error'
+    });
+  }
+};

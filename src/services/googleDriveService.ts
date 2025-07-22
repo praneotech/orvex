@@ -220,13 +220,28 @@ class GoogleDriveService {
           webViewLink: response.data.webViewLink
         }
       };
-    } catch (error: any) {
+    } 
+    /* catch (error: any) {
       console.error('Failed to upload file to Google Drive:', error);
       return { 
         success: false, 
         error: error.message || 'Failed to upload file to Google Drive' 
       };
-    }
+    } */
+      catch (error: any) {
+        console.error('🔴 Google Drive upload failed:', {
+          message: error.message,
+          data: error?.response?.data,
+          status: error?.response?.status,
+          stack: error.stack
+        });
+      
+        return { 
+          success: false, 
+          error: error.message || 'Failed to upload file to Google Drive' 
+        };
+      }
+      
   }
 
   public async getUrl(fileId: string): Promise<{ success: boolean; error?: string; link?: string; metadata?: FileMetadata }> {

@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import prisma from '../db';
 import storageService from '../services/storageService';
 import { Prisma, StorageProvider } from '@prisma/client';
+//import { Prisma } from '@prisma/client';
 import { normalizeDomains } from '../utils/domainUtils';
 
 interface CreateUserRequest {
