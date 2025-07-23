@@ -7,14 +7,31 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model SuperAdminSession {
+  id           String   @id @default(uuid())
+  email        String   // SuperAdmin email (from env)
+  accessToken  String   @unique // JWT access token
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  @@index([accessToken])
+  @@index([expiresAt])
+  @@index([email])
+}
+
 model User {
-  id        String   @id @default(uuid())
-  name      String   @unique
-  apiKey    String   @unique
-  domains   Domain[]
-  folders   Folder[]
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id           String   @id @default(uuid())
+  name         String   @unique
+  apiKeyHash   String   // Hashed API key for verification
+  apiKeySalt   String   // Salt for API key hashing
+  apiKeyLookupHash String   @unique // Fast lookup hash for O(1) verification
+  recoveryKeyHash String? // Hashed recovery key for key recovery
+  recoveryKeySalt String? // Salt for recovery key hashing
+  domains      Domain[]
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([apiKeyLookupHash])
 }
 
 model Domain {
@@ -22,7 +39,7 @@ model Domain {
   value     String   @unique
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   userId    String
-  files     File[]
+  folders   Folder[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -31,40 +48,45 @@ model Domain {
   @@index([value])
 }
 
-model File {
-  id          String   @id @default(uuid())
-  domain      Domain?   @relation(fields: [domainId], references: [id], onDelete: Cascade)
-  domainId    String?
-  folder      Folder?  @relation(fields: [folderId], references: [id], onDelete: Cascade)
-  folderId    String?  // now used instead of domainId
-  type        FileType
-  storageProvider StorageProvider @default(DROPBOX)
-  storageId   String   // File ID in the storage provider (Dropbox path or Google Drive ID)
-  fileName    String
-  mimeType    String   // e.g., "image/jpeg", "application/pdf"
-  uploadedAt  DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  isPublic    Boolean  @default(false)
-  metadata    Json?    // For storing additional file metadata
-
-  @@index([domainId])
-  @@index([uploadedAt])
-  @@index([type])
-  @@index([mimeType])
-  @@index([isPublic])
-  @@index([storageProvider])
-}
-
 model Folder {
   id        String  @id @default(uuid())
   name      String              
-  user      User    @relation(fields: [userId], references: [id])
-  userId    String
+  domain    Domain  @relation(fields: [domainId], references: [id], onDelete: Cascade)
+  domainId  String
   files     File[]              // one-to-many with files
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@unique([name, userId])      
+  @@unique([name, domainId])      
+  @@index([domainId])
+  @@index([name])
+}
+
+model File {
+  id              String   @id @default(uuid())
+  folder          Folder   @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  folderId        String
+  type            FileType
+  storageProvider StorageProvider @default(CLOUDFLARE_R2)
+  storageId       String   // File ID in the storage provider (Dropbox path, Google Drive ID, or Cloudflare R2 key)
+  fileName        String
+  mimeType        String   // e.g., "image/jpeg", "application/pdf"
+  fileSize        Int      // File size in bytes
+  encryptionKey   String?  // Encrypted file encryption key (encrypted with user's key)
+  iv              String?  // Initialization vector for file encryption
+  uploadedAt      DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  uploadedBy      String?  // Partial IP address of the uploader for Anonymization otherwise GDPR compliance
+  updatedBy       String?  // Partial IP address of the updater for Anonymization otherwise GDPR compliance
+  isProtected     Boolean  @default(false)
+  metadata        Json?    // For storing additional file metadata
+
+  @@index([folderId])
+  @@index([uploadedAt])
+  @@index([type])
+  @@index([mimeType])
+  @@index([isProtected])
+  @@index([storageProvider])
 }
 
 enum FileType {
@@ -78,4 +100,5 @@ enum FileType {
 enum StorageProvider {
   DROPBOX
   GOOGLE_DRIVE
+  CLOUDFLARE_R2
 }

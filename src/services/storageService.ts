@@ -1,6 +1,12 @@
-import { StorageProvider } from '@prisma/client';
 import dropboxService from './dropboxService';
 import googleDriveService from './googleDriveService';
+import cloudflareR2Service from './cloudflareR2Service';
+
+enum StorageProvider {
+  DROPBOX = 'DROPBOX',
+  GOOGLE_DRIVE = 'GOOGLE_DRIVE',
+  CLOUDFLARE_R2 = 'CLOUDFLARE_R2'
+}
 
 interface UploadResponse {
   success: boolean;
@@ -29,6 +35,8 @@ class StorageService {
           return await dropboxService.createFolder(folderPath);
         case StorageProvider.GOOGLE_DRIVE:
           return await googleDriveService.createFolder(folderPath);
+        case StorageProvider.CLOUDFLARE_R2:
+          return await cloudflareR2Service.createFolder(folderPath);
         default:
           throw new Error(`Unsupported storage provider: ${provider}`);
       }
@@ -50,6 +58,8 @@ class StorageService {
           return await dropboxService.uploadFile(filePath, fileContent);
         case StorageProvider.GOOGLE_DRIVE:
           return await googleDriveService.uploadFile(filePath, fileContent, mimeType);
+        case StorageProvider.CLOUDFLARE_R2:
+          return await cloudflareR2Service.uploadFile(filePath, fileContent, mimeType);
         default:
           throw new Error(`Unsupported storage provider: ${provider}`);
       }
@@ -66,6 +76,8 @@ class StorageService {
           return await dropboxService.getUrl(fileId);
         case StorageProvider.GOOGLE_DRIVE:
           return await googleDriveService.getUrl(fileId);
+        case StorageProvider.CLOUDFLARE_R2:
+          return await cloudflareR2Service.getUrl(fileId);
         default:
           throw new Error(`Unsupported storage provider: ${provider}`);
       }
@@ -82,6 +94,8 @@ class StorageService {
           return await dropboxService.deleteFile(fileId);
         case StorageProvider.GOOGLE_DRIVE:
           return await googleDriveService.deleteFile(fileId);
+        case StorageProvider.CLOUDFLARE_R2:
+          return await cloudflareR2Service.deleteFile(fileId);
         default:
           throw new Error(`Unsupported storage provider: ${provider}`);
       }
@@ -104,6 +118,8 @@ class StorageService {
           return { success: false, error: 'Failed to get file metadata' };
         case StorageProvider.GOOGLE_DRIVE:
           return await googleDriveService.getFileMetadata(fileId);
+        case StorageProvider.CLOUDFLARE_R2:
+          return await cloudflareR2Service.getFileMetadata(fileId);
         default:
           throw new Error(`Unsupported storage provider: ${provider}`);
       }

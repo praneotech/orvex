@@ -1,6 +1,18 @@
 # Internal Image Server
 
-A modern image and file server with support for multiple cloud storage providers (Dropbox and Google Drive).
+A modern image and file server with support for multiple cloud storage providers (Dropbox, Google Drive, and Cloudflare R2).
+
+## 📚 API Documentation
+
+Interactive API documentation is available at:
+- **Swagger UI**: `http://localhost:3000/api-docs`
+- **OpenAPI JSON**: `http://localhost:3000/api-docs.json`
+
+The documentation includes:
+- ✅ All API endpoints with examples
+- ✅ Request/response schemas
+- ✅ Authentication methods
+- ✅ Interactive testing interface
 
 ## Features
 
@@ -26,14 +38,31 @@ Edit the `.env` file with your actual values (see [Environment Variables](#envir
 
 ### 2. Database Setup
 
-Start the PostgreSQL database:
+Start the PostgreSQL database using Docker Compose:
+
+**Why Docker Compose?**
+- ✅ **Easy Management**: Simple `up/down` commands
+- ✅ **Health Checks**: Automatic database readiness verification
+- ✅ **Volume Persistence**: Data survives container restarts
+- ✅ **Environment Variables**: Automatic configuration from `.env`
+- ✅ **Development Ready**: Optional pgAdmin for database management
+- ✅ **Simple Setup**: No complex initialization scripts needed
 
 ```bash
-# Make the script executable if needed
-chmod +x docker-pg.sh
+# Start PostgreSQL with Docker Compose
+docker-compose up -d postgres
 
-# Start PostgreSQL container
-./docker-pg.sh
+# Check if the database is ready
+docker-compose ps postgres
+
+# View database logs
+docker-compose logs postgres
+
+# Stop the database
+docker-compose down
+
+# Stop and remove volumes (WARNING: This will delete all data)
+docker-compose down -v
 ```
 
 Setup the database schema:

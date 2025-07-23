@@ -1,101 +1,113 @@
-// src/utils/domainUtils.ts
+/**
+ * Domain validation utilities
+ */
 
-interface NormalizedDomain {
-  original: string;
-  normalized: string;
-  isValid: boolean;
-  error?: string;
+/**
+ * Validate if a domain string is valid
+ * @param domain - Domain string to validate
+ * @returns true if valid, false otherwise
+ */
+export function isValidDomain(domain: string): boolean {
+  if (!domain || typeof domain !== 'string') {
+    return false;
+  }
+
+  // Remove whitespace
+  const trimmedDomain = domain.trim();
+  
+  if (trimmedDomain.length === 0) {
+    return false;
+  }
+
+  // Basic domain regex pattern
+  // Allows: example.com, sub.example.com, example.co.uk, etc.
+  const domainRegex = /^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
+  
+  if (!domainRegex.test(trimmedDomain)) {
+    return false;
+  }
+
+  // Check for valid TLD (at least 2 characters, no consecutive dots)
+  const parts = trimmedDomain.split('.');
+  if (parts.length < 2) {
+    return false;
+  }
+
+  // Check each part
+  for (const part of parts) {
+    if (part.length === 0 || part.length > 63) {
+      return false;
+    }
+    
+    // Check for consecutive dots
+    if (part.includes('..')) {
+      return false;
+    }
+  }
+
+  // Check TLD length
+  const tld = parts[parts.length - 1];
+  if (tld.length < 2) {
+    return false;
+  }
+
+  return true;
 }
 
 /**
- * Validates and normalizes a domain string
- * @param domain The domain string to validate and normalize
- * @returns NormalizedDomain object containing validation results
+ * Normalize domain string (trim, lowercase)
+ * @param domain - Domain string to normalize
+ * @returns normalized domain string
  */
-export const normalizeDomain = (domain: string): NormalizedDomain => {
-  const original = domain.trim().toLowerCase();
-  
-  // Basic validation
-  if (!original) {
-    return {
-      original,
-      normalized: '',
-      isValid: false,
-      error: 'Domain cannot be empty'
-    };
-  }
-
-  // Remove protocol if present
-  let domainWithoutProtocol = original.replace(/^(https?:\/\/)?(www\.)?/, '');
-
-  // Remove any trailing slashes
-  domainWithoutProtocol = domainWithoutProtocol.replace(/\/+$/, '');
-
-  // Split into domain and TLD
-  const parts = domainWithoutProtocol.split('.');
-  
-  if (parts.length < 2) {
-    return {
-      original,
-      normalized: '',
-      isValid: false,
-      error: 'Domain must have at least one subdomain and TLD'
-    };
-  }
-
-  const tld = parts.pop()!;
-  const domainName = parts.join('.');
-
-  // Validate TLD
-  if (tld.length < 2) {
-    return {
-      original,
-      normalized: '',
-      isValid: false,
-      error: 'Invalid TLD'
-    };
-  }
-
-  // Validate domain name
-  if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(domainName)) {
-    return {
-      original,
-      normalized: '',
-      isValid: false,
-      error: 'Invalid domain name format'
-    };
-  }
-
-  const normalized = `${domainName}.${tld}`;
-
-  return {
-    original,
-    normalized,
-    isValid: true
-  };
-};
+export function normalizeDomain(domain: string): string {
+  return domain.trim().toLowerCase();
+}
 
 /**
- * Validates and normalizes an array of domains
- * @param domains Array of domain strings to validate and normalize
- * @returns Object containing normalized domains and any validation errors
+ * Validate and normalize a list of domains
+ * @param domains - Array of domain strings
+ * @returns object with valid domains and any errors
  */
-export const normalizeDomains = (domains: string[]): {
+export function validateDomains(domains: string[]): {
   validDomains: string[];
-  errors: { domain: string; error: string }[];
-} => {
-  const results = domains.map(normalizeDomain);
-  
-  const validDomains = results
-    .filter(result => result.isValid)
-    .map(result => result.normalized);
+  errors: string[];
+} {
+  const validDomains: string[] = [];
+  const errors: string[] = [];
 
-  const errors = results
-    .filter(result => !result.isValid)
-    .map(result => ({
-      domain: result.original,
-      error: result.error!
-    }));
+  if (!Array.isArray(domains)) {
+    errors.push('Domains must be an array');
+    return { validDomains, errors };
+  }
+
+  // Handle empty array (valid case)
+  if (domains.length === 0) {
+    return { validDomains, errors };
+  }
+
+  for (let i = 0; i < domains.length; i++) {
+    const domain = domains[i];
+    
+    if (typeof domain !== 'string') {
+      errors.push(`Domain at index ${i} must be a string`);
+      continue;
+    }
+
+    const normalizedDomain = normalizeDomain(domain);
+    
+    if (!isValidDomain(normalizedDomain)) {
+      errors.push(`Invalid domain at index ${i}: "${domain}"`);
+      continue;
+    }
+
+    // Check for duplicates within the same list
+    if (validDomains.includes(normalizedDomain)) {
+      errors.push(`Duplicate domain at index ${i}: "${domain}"`);
+      continue;
+    }
+
+    validDomains.push(normalizedDomain);
+  }
 
   return { validDomains, errors };
-}; 
+} 
