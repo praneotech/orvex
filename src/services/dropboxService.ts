@@ -1,6 +1,7 @@
 import { Dropbox } from 'dropbox';
 import { files } from 'dropbox/types/dropbox_types';
 import dotenv from 'dotenv';
+import { BaseStorageProvider, FileMetadata, UploadResponse, FileUrlResponse, DeleteResponse, DownloadResponse, ListFilesResponse } from '../types/storageTypes';
 
 dotenv.config();
 
@@ -10,31 +11,13 @@ interface Config {
   dropboxAppSecret: string;
 }
 
-interface FileMetadata {
-  id: string;
-  name: string;
-  path_display: string;
-  size: number;
-  [key: string]: any;
-}
-
-interface UploadResponse {
-  success: boolean;
-  path?: string;
-  error?: string;
-  metadata?: {
-    size: number;
-    mimeType?: string;
-    [key: string]: any;
-  };
-}
-
-class DropboxService {
-  private static instance: DropboxService;
+class DropboxService extends BaseStorageProvider {
   private dropbox: Dropbox | null = null;
-  private config: Config;
+  private config!: Config;
+  private available: boolean = false;
 
-  private constructor() {
+  constructor() {
+    super();
     try {
       const refreshToken = process.env.DROPBOX_REFRESH_TOKEN;
       const appKey = process.env.DROPBOX_APP_KEY;
@@ -61,39 +44,48 @@ class DropboxService {
         clientId: this.config.dropboxAppKey,
         clientSecret: this.config.dropboxAppSecret
       });
+      
+      this.available = true;
     } catch (error: any) {
-      throw new Error(`Failed to initialize Dropbox service: ${error.message}`);
+      console.error('Failed to initialize Dropbox service:', error);
+      this.available = false;
     }
   }
 
-  public static getInstance(): DropboxService {
-    if (!DropboxService.instance) {
-      DropboxService.instance = new DropboxService();
-    }
-    return DropboxService.instance;
+  public getProviderName(): string {
+    return 'Dropbox';
+  }
+
+  public isAvailable(): boolean {
+    return this.available && this.dropbox !== null;
   }
 
   public async createFolder(folderPath: string): Promise<{ success: boolean; path?: string; error?: string }> {
     try {
-      if (!this.dropbox) {
-        throw new Error('Dropbox client not initialized');
+      if (!this.validatePath(folderPath)) {
+        return { success: false, error: 'Invalid folder path' };
       }
+
+      if (!this.dropbox) {
+        return { success: false, error: 'Dropbox client not initialized' };
+      }
+
       const response = await this.dropbox.filesCreateFolderV2({ path: folderPath });
       return { success: true, path: response.result.metadata.path_display };
-    } catch (error) {
+    } catch (error: any) {
       console.error('Failed to create folder in Dropbox:', error);
       return { success: false, error: 'Failed to create folder in Dropbox' };
     }
   }
 
-  public async uploadFile(filePath: string, fileContent: Buffer): Promise<UploadResponse> {
+  public async uploadFile(filePath: string, fileContent: Buffer, mimeType?: string): Promise<UploadResponse> {
     try {
-      if (!this.dropbox) {
-        throw new Error('Dropbox client not initialized');
+      if (!this.validatePath(filePath) || !this.validateFileContent(fileContent)) {
+        return { success: false, error: 'Invalid file path or content' };
       }
 
-      if (!filePath || !fileContent) {
-        throw new Error('File path and content are required');
+      if (!this.dropbox) {
+        return { success: false, error: 'Dropbox client not initialized' };
       }
 
       // Ensure path starts with a forward slash
@@ -166,10 +158,14 @@ class DropboxService {
     }
   }
 
-  public async getUrl(filePath: string): Promise<{ success: boolean; error?: string; link?: string; metadata?: FileMetadata }> {
+  public async getUrl(filePath: string): Promise<FileUrlResponse> {
     try {
+      if (!this.validatePath(filePath)) {
+        return { success: false, error: 'Invalid file path' };
+      }
+
       if (!this.dropbox) {
-        throw new Error('Dropbox client not initialized');
+        return { success: false, error: 'Dropbox client not initialized' };
       }
 
       const response = await this.dropbox.filesGetTemporaryLink({
@@ -190,14 +186,14 @@ class DropboxService {
     }
   }
 
-  public async deleteFile(filePath: string): Promise<{ success: boolean; error?: string; metadata?: FileMetadata }> {
+  public async deleteFile(filePath: string): Promise<DeleteResponse> {
     try {
-      if (!this.dropbox) {
-        throw new Error('Dropbox client not initialized');
+      if (!this.validatePath(filePath)) {
+        return { success: false, error: 'Invalid file path' };
       }
 
-      if (!filePath) {
-        throw new Error('File path is required');
+      if (!this.dropbox) {
+        return { success: false, error: 'Dropbox client not initialized' };
       }
 
       // Ensure path starts with a forward slash
@@ -250,6 +246,111 @@ class DropboxService {
       };
     }
   }
+
+  public async getFileMetadata(filePath: string): Promise<{ success: boolean; error?: string; metadata?: FileMetadata }> {
+    try {
+      if (!this.validatePath(filePath)) {
+        return { success: false, error: 'Invalid file path' };
+      }
+
+      if (!this.dropbox) {
+        return { success: false, error: 'Dropbox client not initialized' };
+      }
+
+      // Ensure path starts with a forward slash
+      if (!filePath.startsWith('/')) {
+        filePath = '/' + filePath;
+      }
+
+      const response = await this.dropbox.filesGetMetadata({ path: filePath });
+      
+      // Check if it's a file
+      if (response.result['.tag'] !== 'file') {
+        return { success: false, error: 'Path does not point to a file' };
+      }
+      
+      const fileMetadata = response.result as files.FileMetadataReference;
+      
+      const metadata: FileMetadata = {
+        id: filePath,
+        name: this.getFileNameFromPath(filePath),
+        size: fileMetadata.size || 0,
+        path: fileMetadata.path_display,
+        lastModified: fileMetadata.server_modified,
+      };
+
+      return { success: true, metadata };
+    } catch (error: any) {
+      console.error('Failed to get file metadata from Dropbox:', error);
+      return { 
+        success: false, 
+        error: error.message || 'Failed to get file metadata from Dropbox' 
+      };
+    }
+  }
+
+  public async downloadFile(filePath: string): Promise<DownloadResponse> {
+    try {
+      if (!this.validatePath(filePath)) {
+        return { success: false, error: 'Invalid file path' };
+      }
+
+      if (!this.dropbox) {
+        return { success: false, error: 'Dropbox client not initialized' };
+      }
+
+      // Ensure path starts with a forward slash
+      if (!filePath.startsWith('/')) {
+        filePath = '/' + filePath;
+      }
+
+      // For now, return an error as the download implementation needs more research
+      return {
+        success: false,
+        error: 'Download functionality not yet implemented for Dropbox',
+      };
+    } catch (error: any) {
+      console.error('Failed to download file from Dropbox:', error);
+      return {
+        success: false,
+        error: error.message || 'Failed to download file from Dropbox',
+      };
+    }
+  }
+
+  public async listFiles(folderPath: string): Promise<ListFilesResponse> {
+    try {
+      if (!this.validatePath(folderPath)) {
+        return { success: false, error: 'Invalid folder path' };
+      }
+
+      if (!this.dropbox) {
+        return { success: false, error: 'Dropbox client not initialized' };
+      }
+
+      // Ensure path starts with a forward slash
+      if (!folderPath.startsWith('/')) {
+        folderPath = '/' + folderPath;
+      }
+
+      const response = await this.dropbox.filesListFolder({ path: folderPath });
+      
+      const files = response.result.entries
+        .filter(entry => entry['.tag'] === 'file')
+        .map(entry => entry.path_display || '');
+
+      return {
+        success: true,
+        files,
+      };
+    } catch (error: any) {
+      console.error('Failed to list files from Dropbox:', error);
+      return {
+        success: false,
+        error: error.message || 'Failed to list files from Dropbox',
+      };
+    }
+  }
 }
 
-export default DropboxService.getInstance(); 
+export default new DropboxService(); 

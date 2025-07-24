@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { SuperAdminService } from '../services/superAdminService';
+import { UserService } from '../services/userService';
 import { superAdminAuth, SuperAdminRequest } from '../middleware/superAdminAuth';
 
 const router = Router();
@@ -134,7 +135,7 @@ router.post('/users', superAdminAuth, async (req: SuperAdminRequest, res: Respon
       return res.status(400).json({ error: 'Domains must be an array of strings' });
     }
 
-    const result = await SuperAdminService.createUser(userName, domains);
+    const result = await UserService.createUser(userName, domains);
 
     if (!result.success) {
       return res.status(400).json({ error: result.error });
@@ -236,7 +237,7 @@ router.get('/users', superAdminAuth, async (req: SuperAdminRequest, res: Respons
       return res.status(400).json({ error: 'Invalid pagination parameters' });
     }
 
-    const result = await SuperAdminService.getUsers({ page, limit, search });
+    const result = await UserService.getUsers({ page, limit, search });
 
     // Don't expose API keys or hashes
     const safeUsers = result.users.map((user: any) => ({
@@ -494,7 +495,7 @@ router.post('/recover-key', superAdminAuth, async (req: SuperAdminRequest, res: 
       return res.status(400).json({ error: 'User ID and recovery key are required' });
     }
 
-    const result = await SuperAdminService.recoverApiKey(userId, recoveryKey);
+    const result = await UserService.recoverApiKey(userId, recoveryKey);
 
     if (!result.success) {
       return res.status(400).json({ error: result.error });
@@ -575,7 +576,7 @@ router.get('/users/:userId', superAdminAuth, async (req: SuperAdminRequest, res:
       return res.status(400).json({ error: 'User ID is required' });
     }
 
-    const user = await SuperAdminService.getUserById(userId);
+    const user = await UserService.getUserById(userId);
 
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
@@ -694,7 +695,7 @@ router.post('/users/:userId/domains', superAdminAuth, async (req: SuperAdminRequ
       return res.status(400).json({ error: 'Domains must be an array of strings' });
     }
 
-    const result = await SuperAdminService.addDomainToUser(userId, domains);
+    const result = await UserService.addDomainToUser(userId, domains);
 
     if (!result.success) {
       if (result.error?.includes('not found')) {

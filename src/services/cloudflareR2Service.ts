@@ -1,47 +1,47 @@
-import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { BaseStorageProvider, FileMetadata, UploadResponse, FileUrlResponse, DeleteResponse, DownloadResponse, ListFilesResponse } from '../types/storageTypes';
 
-interface UploadResponse {
-  success: boolean;
-  path?: string;
-  error?: string;
-  metadata?: {
-    size: number;
-    mimeType?: string;
-    [key: string]: any;
-  };
-}
-
-interface FileMetadata {
-  id: string;
-  name: string;
-  size: number;
-  mimeType?: string;
-  [key: string]: any;
-}
-
-class CloudflareR2Service {
-  private s3Client: S3Client;
-  private bucketName: string;
+class CloudflareR2Service extends BaseStorageProvider {
+  private s3Client!: S3Client;
+  private bucketName!: string;
+  private available: boolean = false;
 
   constructor() {
-    const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
-    const accessKeyId = process.env.CLOUDFLARE_R2_ACCESS_KEY_ID;
-    const secretAccessKey = process.env.CLOUDFLARE_R2_SECRET_ACCESS_KEY;
-    this.bucketName = process.env.CLOUDFLARE_R2_BUCKET_NAME || '';
+    super();
+    try {
+      const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+      const accessKeyId = process.env.CLOUDFLARE_R2_ACCESS_KEY_ID;
+      const secretAccessKey = process.env.CLOUDFLARE_R2_SECRET_ACCESS_KEY;
+      this.bucketName = process.env.CLOUDFLARE_R2_BUCKET_NAME || '';
 
-    if (!accountId || !accessKeyId || !secretAccessKey || !this.bucketName) {
-      throw new Error('Cloudflare R2 configuration is incomplete. Please check your environment variables.');
+      if (!accountId || !accessKeyId || !secretAccessKey || !this.bucketName) {
+        throw new Error('Cloudflare R2 configuration is incomplete. Please check your environment variables.');
+      }
+
+      this.s3Client = new S3Client({
+        region: 'auto',
+        endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
+        credentials: {
+          accessKeyId,
+          secretAccessKey,
+        },
+      });
+      
+      this.available = true;
+      console.log('Cloudflare R2 service initialized');
+    } catch (error: any) {
+      console.error('Failed to initialize Cloudflare R2 service:', error);
+      this.available = false;
     }
+  }
 
-    this.s3Client = new S3Client({
-      region: 'auto',
-      endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
-      credentials: {
-        accessKeyId,
-        secretAccessKey,
-      },
-    });
+  public getProviderName(): string {
+    return 'Cloudflare R2';
+  }
+
+  public isAvailable(): boolean {
+    return this.available;
   }
 
   /**
@@ -49,6 +49,10 @@ class CloudflareR2Service {
    */
   public async createFolder(folderPath: string): Promise<{ success: boolean; path?: string; error?: string }> {
     try {
+      if (!this.validatePath(folderPath)) {
+        return { success: false, error: 'Invalid folder path' };
+      }
+
       // In S3/R2, folders are virtual - they exist when objects are placed in them
       // We create a placeholder file to establish the folder structure
       const folderKey = folderPath.endsWith('/') ? `${folderPath}.keep` : `${folderPath}/.keep`;
@@ -84,6 +88,10 @@ class CloudflareR2Service {
     mimeType?: string
   ): Promise<UploadResponse> {
     try {
+      if (!this.validatePath(filePath) || !this.validateFileContent(fileContent)) {
+        return { success: false, error: 'Invalid file path or content' };
+      }
+
       const command = new PutObjectCommand({
         Bucket: this.bucketName,
         Key: filePath,
@@ -114,8 +122,12 @@ class CloudflareR2Service {
   /**
    * Get a presigned URL for file access
    */
-  public async getUrl(fileId: string): Promise<{ success: boolean; error?: string; link?: string; metadata?: FileMetadata }> {
+  public async getUrl(fileId: string): Promise<FileUrlResponse> {
     try {
+      if (!this.validatePath(fileId)) {
+        return { success: false, error: 'Invalid file ID' };
+      }
+
       // First, get file metadata
       const metadataResponse = await this.getFileMetadata(fileId);
       if (!metadataResponse.success) {
@@ -147,8 +159,12 @@ class CloudflareR2Service {
   /**
    * Delete a file from R2
    */
-  public async deleteFile(fileId: string): Promise<{ success: boolean; error?: string; metadata?: FileMetadata }> {
+  public async deleteFile(fileId: string): Promise<DeleteResponse> {
     try {
+      if (!this.validatePath(fileId)) {
+        return { success: false, error: 'Invalid file ID' };
+      }
+
       // Get metadata before deletion
       const metadataResponse = await this.getFileMetadata(fileId);
       
@@ -177,6 +193,10 @@ class CloudflareR2Service {
    */
   public async getFileMetadata(fileId: string): Promise<{ success: boolean; error?: string; metadata?: FileMetadata }> {
     try {
+      if (!this.validatePath(fileId)) {
+        return { success: false, error: 'Invalid file ID' };
+      }
+
       const command = new HeadObjectCommand({
         Bucket: this.bucketName,
         Key: fileId,
@@ -186,9 +206,10 @@ class CloudflareR2Service {
 
       const metadata: FileMetadata = {
         id: fileId,
-        name: fileId.split('/').pop() || fileId,
+        name: this.getFileNameFromPath(fileId),
         size: response.ContentLength || 0,
         mimeType: response.ContentType || 'application/octet-stream',
+        path: fileId,
         lastModified: response.LastModified,
         etag: response.ETag,
       };
@@ -209,8 +230,12 @@ class CloudflareR2Service {
   /**
    * Download file content from R2
    */
-  public async downloadFile(fileId: string): Promise<{ success: boolean; data?: Buffer; error?: string }> {
+  public async downloadFile(fileId: string): Promise<DownloadResponse> {
     try {
+      if (!this.validatePath(fileId)) {
+        return { success: false, error: 'Invalid file ID' };
+      }
+
       const command = new GetObjectCommand({
         Bucket: this.bucketName,
         Key: fileId,
@@ -245,9 +270,11 @@ class CloudflareR2Service {
   /**
    * List files in a folder
    */
-  public async listFiles(folderPath: string): Promise<{ success: boolean; files?: string[]; error?: string }> {
+  public async listFiles(folderPath: string): Promise<ListFilesResponse> {
     try {
-      const { ListObjectsV2Command } = await import('@aws-sdk/client-s3');
+      if (!this.validatePath(folderPath)) {
+        return { success: false, error: 'Invalid folder path' };
+      }
       
       const command = new ListObjectsV2Command({
         Bucket: this.bucketName,

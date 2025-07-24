@@ -1,5 +1,5 @@
 import { Router, Request, Response } from 'express';
-import { SuperAdminService } from '../services/superAdminService';
+import { UserService } from '../services/userService';
 
 const router = Router();
 
@@ -47,7 +47,7 @@ router.get('/profile', async (req: Request, res: Response) => {
     }
 
     // Verify API key and get user
-    const user = await SuperAdminService.verifyApiKey(apiKey);
+    const user = await UserService.verifyApiKey(apiKey);
 
     if (!user) {
       return res.status(401).json({ error: 'Invalid API key' });

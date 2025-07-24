@@ -1,141 +1,128 @@
-import dropboxService from './dropboxService';
-import googleDriveService from './googleDriveService';
-import cloudflareR2Service from './cloudflareR2Service';
+import { StorageProvider } from '@prisma/client';
+import { IStorageProvider, UploadResponse, FileUrlResponse, DeleteResponse, FileMetadata, DownloadResponse, ListFilesResponse } from '../types/storageTypes';
+import storageFactory from './storageFactory';
 
-enum StorageProvider {
-  DROPBOX = 'DROPBOX',
-  GOOGLE_DRIVE = 'GOOGLE_DRIVE',
-  CLOUDFLARE_R2 = 'CLOUDFLARE_R2'
-}
-
-interface UploadResponse {
-  success: boolean;
-  path?: string;
-  error?: string;
-  metadata?: {
-    size: number;
-    mimeType?: string;
-    [key: string]: any;
-  };
-}
-
-interface FileMetadata {
-  id: string;
-  name: string;
-  size: number;
-  mimeType?: string;
-  [key: string]: any;
-}
-
+// Storage service wrapper that uses the factory
 class StorageService {
-  public async createFolder(provider: StorageProvider, folderPath: string): Promise<{ success: boolean; path?: string; error?: string }> {
-    try {
-      switch (provider) {
-        case StorageProvider.DROPBOX:
-          return await dropboxService.createFolder(folderPath);
-        case StorageProvider.GOOGLE_DRIVE:
-          return await googleDriveService.createFolder(folderPath);
-        case StorageProvider.CLOUDFLARE_R2:
-          return await cloudflareR2Service.createFolder(folderPath);
-        default:
-          throw new Error(`Unsupported storage provider: ${provider}`);
-      }
-    } catch (error: any) {
-      console.error(`Failed to create folder in ${provider}:`, error);
-      return { success: false, error: `Failed to create folder in ${provider}` };
-    }
+  /**
+   * Get a specific storage provider
+   */
+  public async getProvider(provider: StorageProvider): Promise<IStorageProvider | null> {
+    return await storageFactory.getProvider(provider);
   }
 
-  public async uploadFile(
-    provider: StorageProvider, 
-    filePath: string, 
-    fileContent: Buffer, 
-    mimeType?: string
-  ): Promise<UploadResponse> {
-    try {
-      switch (provider) {
-        case StorageProvider.DROPBOX:
-          return await dropboxService.uploadFile(filePath, fileContent);
-        case StorageProvider.GOOGLE_DRIVE:
-          return await googleDriveService.uploadFile(filePath, fileContent, mimeType);
-        case StorageProvider.CLOUDFLARE_R2:
-          return await cloudflareR2Service.uploadFile(filePath, fileContent, mimeType);
-        default:
-          throw new Error(`Unsupported storage provider: ${provider}`);
-      }
-    } catch (error: any) {
-      console.error(`Failed to upload file to ${provider}:`, error);
-      return { success: false, error: `Failed to upload file to ${provider}` };
-    }
+  /**
+   * Get all available providers
+   */
+  public async getAvailableProviders(): Promise<StorageProvider[]> {
+    return await storageFactory.getAvailableProviders();
   }
 
-  public async getUrl(provider: StorageProvider, fileId: string): Promise<{ success: boolean; error?: string; link?: string; metadata?: FileMetadata }> {
-    try {
-      switch (provider) {
-        case StorageProvider.DROPBOX:
-          return await dropboxService.getUrl(fileId);
-        case StorageProvider.GOOGLE_DRIVE:
-          return await googleDriveService.getUrl(fileId);
-        case StorageProvider.CLOUDFLARE_R2:
-          return await cloudflareR2Service.getUrl(fileId);
-        default:
-          throw new Error(`Unsupported storage provider: ${provider}`);
-      }
-    } catch (error: any) {
-      console.error(`Failed to get file URL from ${provider}:`, error);
-      return { success: false, error: `Failed to get file URL from ${provider}` };
-    }
-  }
-
-  public async deleteFile(provider: StorageProvider, fileId: string): Promise<{ success: boolean; error?: string; metadata?: FileMetadata }> {
-    try {
-      switch (provider) {
-        case StorageProvider.DROPBOX:
-          return await dropboxService.deleteFile(fileId);
-        case StorageProvider.GOOGLE_DRIVE:
-          return await googleDriveService.deleteFile(fileId);
-        case StorageProvider.CLOUDFLARE_R2:
-          return await cloudflareR2Service.deleteFile(fileId);
-        default:
-          throw new Error(`Unsupported storage provider: ${provider}`);
-      }
-    } catch (error: any) {
-      console.error(`Failed to delete file from ${provider}:`, error);
-      return { success: false, error: `Failed to delete file from ${provider}` };
-    }
-  }
-
-  public async getFileMetadata(provider: StorageProvider, fileId: string): Promise<{ success: boolean; error?: string; metadata?: FileMetadata }> {
-    try {
-      switch (provider) {
-        case StorageProvider.DROPBOX:
-          // Dropbox service doesn't have a separate getFileMetadata method
-          // We can get metadata from the getUrl method
-          const urlResponse = await dropboxService.getUrl(fileId);
-          if (urlResponse.success && urlResponse.metadata) {
-            return { success: true, metadata: urlResponse.metadata };
-          }
-          return { success: false, error: 'Failed to get file metadata' };
-        case StorageProvider.GOOGLE_DRIVE:
-          return await googleDriveService.getFileMetadata(fileId);
-        case StorageProvider.CLOUDFLARE_R2:
-          return await cloudflareR2Service.getFileMetadata(fileId);
-        default:
-          throw new Error(`Unsupported storage provider: ${provider}`);
-      }
-    } catch (error: any) {
-      console.error(`Failed to get file metadata from ${provider}:`, error);
-      return { success: false, error: `Failed to get file metadata from ${provider}` };
-    }
-  }
-
-  public isProviderSupported(provider: StorageProvider): boolean {
-    return Object.values(StorageProvider).includes(provider);
-  }
-
+  /**
+   * Get all supported providers (configured or not)
+   */
   public getSupportedProviders(): StorageProvider[] {
-    return Object.values(StorageProvider);
+    return storageFactory.getSupportedProviders();
+  }
+
+  /**
+   * Check if a provider is available
+   */
+  public async isProviderAvailable(provider: StorageProvider): Promise<boolean> {
+    return await storageFactory.isProviderAvailable(provider);
+  }
+
+  /**
+   * Get provider status information
+   */
+  public async getProviderStatus(): Promise<Array<{ provider: StorageProvider; available: boolean; configured: boolean }>> {
+    return await storageFactory.getProviderStatus();
+  }
+
+  /**
+   * Create folder in specific provider
+   */
+  public async createFolder(provider: StorageProvider, folderPath: string): Promise<{ success: boolean; path?: string; error?: string }> {
+    const providerInstance = await this.getProvider(provider);
+    if (!providerInstance) {
+      return { success: false, error: `Provider ${provider} not available` };
+    }
+    
+    return providerInstance.createFolder(folderPath);
+  }
+
+  /**
+   * Upload file to specific provider
+   */
+  public async uploadFile(provider: StorageProvider, filePath: string, fileContent: Buffer, mimeType?: string): Promise<UploadResponse> {
+    const providerInstance = await this.getProvider(provider);
+    if (!providerInstance) {
+      return { success: false, error: `Provider ${provider} not available` };
+    }
+    
+    return providerInstance.uploadFile(filePath, fileContent, mimeType);
+  }
+
+  /**
+   * Get file URL from specific provider
+   */
+  public async getUrl(provider: StorageProvider, fileId: string): Promise<FileUrlResponse> {
+    const providerInstance = await this.getProvider(provider);
+    if (!providerInstance) {
+      return { success: false, error: `Provider ${provider} not available` };
+    }
+    
+    return providerInstance.getUrl(fileId);
+  }
+
+  /**
+   * Delete file from specific provider
+   */
+  public async deleteFile(provider: StorageProvider, fileId: string): Promise<DeleteResponse> {
+    const providerInstance = await this.getProvider(provider);
+    if (!providerInstance) {
+      return { success: false, error: `Provider ${provider} not available` };
+    }
+    
+    return providerInstance.deleteFile(fileId);
+  }
+
+  /**
+   * Get file metadata from specific provider
+   */
+  public async getFileMetadata(provider: StorageProvider, fileId: string): Promise<{ success: boolean; error?: string; metadata?: FileMetadata }> {
+    const providerInstance = await this.getProvider(provider);
+    if (!providerInstance) {
+      return { success: false, error: `Provider ${provider} not available` };
+    }
+    
+    return providerInstance.getFileMetadata(fileId);
+  }
+
+  /**
+   * Download file from specific provider
+   */
+  public async downloadFile(provider: StorageProvider, fileId: string): Promise<DownloadResponse> {
+    const providerInstance = await this.getProvider(provider);
+    if (!providerInstance) {
+      return { success: false, error: `Provider ${provider} not available` };
+    }
+    
+    return providerInstance.downloadFile(fileId);
+  }
+
+  /**
+   * List files in folder from specific provider
+   */
+  public async listFiles(provider: StorageProvider, folderPath: string): Promise<ListFilesResponse> {
+    const providerInstance = await this.getProvider(provider);
+    if (!providerInstance) {
+      return { success: false, error: `Provider ${provider} not available` };
+    }
+    
+    return providerInstance.listFiles(folderPath);
   }
 }
 
+// Export singleton instance
 export default new StorageService(); 

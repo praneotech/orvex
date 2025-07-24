@@ -4,7 +4,7 @@ import dotenv from 'dotenv';
 import { PrismaClient } from '@prisma/client';
 import userRoutes from './routes/userRoutes';
 import { errorHandler } from './middleware/errorHandler';
-// import fileRoutes from './routes/fileRoutes';
+import fileRoutes from './routes/fileRoutes';
 import superAdminRoutes from './routes/superAdminRoutes';
 import swaggerUi from 'swagger-ui-express';
 import { specs } from './config/swagger';
@@ -42,7 +42,7 @@ app.get('/api-docs.json', (req, res) => {
 
 // Routes
 app.use('/api/user', userRoutes);
-// app.use('/api/files', fileRoutes);
+app.use('/api/files', fileRoutes);
 app.use('/api/superadmin', superAdminRoutes);
 
 // Example public route
