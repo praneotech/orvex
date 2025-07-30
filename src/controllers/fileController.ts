@@ -890,6 +890,32 @@ export const listFolders = async (req: any, res: Response): Promise<void> => {
       return;
     }
 
+    // Determine which domain to use
+    let userDomain;
+    if (userDomains.length === 1) {
+      // If user has only one domain, use it automatically
+      userDomain = userDomains[0];
+    } else {
+      // If user has multiple domains, require domainId in request
+      const domainId = req.query.domainId;
+      if (!domainId) {
+        res.status(400).json({ 
+          error: 'Domain ID is required when user has multiple domains',
+          availableDomains: userDomains.map(d => ({ id: d.id, value: d.value }))
+        });
+        return;
+      }
+      
+      userDomain = userDomains.find(d => d.id === domainId);
+      if (!userDomain) {
+        res.status(400).json({ 
+          error: 'Invalid domain ID',
+          availableDomains: userDomains.map(d => ({ id: d.id, value: d.value }))
+        });
+        return;
+      }
+    }
+
     // Pagination parameters
     const page = parseInt(req.query.page as string) || 1;
     const limit = parseInt(req.query.limit as string) || 20;
@@ -906,7 +932,7 @@ export const listFolders = async (req: any, res: Response): Promise<void> => {
     const [folders, total] = await Promise.all([
       prisma.folder.findMany({
         where: { 
-          domainId: { in: userDomains.map(d => d.id) }
+          domainId: userDomain.id
         },
         select: {
           id: true,
@@ -931,7 +957,7 @@ export const listFolders = async (req: any, res: Response): Promise<void> => {
       }),
       prisma.folder.count({
         where: { 
-          domainId: { in: userDomains.map(d => d.id) }
+          domainId: userDomain.id
         }
       })
     ]);

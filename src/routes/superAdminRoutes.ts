@@ -105,13 +105,19 @@ router.post('/login', async (req: Request, res: Response) => {
  *                   type: string
  *                   example: User created successfully
  *       400:
- *         description: Bad request
+ *         description: Bad request (missing required fields, invalid domains)
  *         content:
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/Error'
  *       401:
  *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ *       409:
+ *         description: Conflict (username already exists, domains already exist)
  *         content:
  *           application/json:
  *             schema:
@@ -138,6 +144,10 @@ router.post('/users', superAdminAuth, async (req: SuperAdminRequest, res: Respon
     const result = await UserService.createUser(userName, domains);
 
     if (!result.success) {
+      // Check if it's a conflict error (username or domain already exists)
+      if (result.error?.includes('already exists')) {
+        return res.status(409).json({ error: result.error });
+      }
       return res.status(400).json({ error: result.error });
     }
 

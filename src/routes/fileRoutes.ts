@@ -550,6 +550,12 @@ router.get('/:fileId/download',
  *       - ApiKeyAuth: []
  *     parameters:
  *       - in: query
+ *         name: domainId
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *         description: Domain ID (required if user has multiple domains)
+ *       - in: query
  *         name: page
  *         schema:
  *           type: integer
@@ -572,7 +578,7 @@ router.get('/:fileId/download',
  *             schema:
  *               $ref: '#/components/schemas/FolderListResponse'
  *       400:
- *         description: Bad request (invalid pagination parameters, no domains)
+ *         description: Bad request (invalid pagination parameters, no domains, missing domain ID)
  *         content:
  *           application/json:
  *             schema:

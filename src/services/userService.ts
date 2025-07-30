@@ -79,6 +79,15 @@ export class UserService {
    */
   static async createUser(userName: string, domains: string[]): Promise<CreateUserResult> {
     try {
+      // Check if username already exists
+      const existingUser = await prisma.user.findUnique({
+        where: { name: userName }
+      });
+
+      if (existingUser) {
+        return { success: false, error: 'Username already exists' };
+      }
+
       // Validate domains
       const { validDomains, errors } = validateDomains(domains);
       
