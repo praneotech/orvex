@@ -183,9 +183,11 @@ export class EncryptionService {
 
   /**
    * Derive user master key from recovery key
+   * This must derive the SAME master key as the original API key
    */
   static deriveUserMasterKeyFromRecovery(recoveryKey: string): string {
     // Use PBKDF2 to derive the same master key from recovery key
+    // This ensures that files encrypted with the original API key can be decrypted with the recovery key
     return crypto.pbkdf2Sync(recoveryKey, 'user-master-key-salt', 100000, 32, 'sha512').toString('hex');
   }
 } 

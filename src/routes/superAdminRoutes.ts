@@ -448,7 +448,7 @@ router.post('/logout-all', superAdminAuth, async (req: SuperAdminRequest, res: R
  * /api/superadmin/recover-key:
  *   post:
  *     summary: Recover User API Key
- *     description: Recover user API key using recovery key. Both API key and recovery key will be regenerated for enhanced security. (SuperAdmin only)
+ *     description: Recover user API key using recovery key. Both API key and recovery key will be regenerated for enhanced security. All encrypted files will be re-encrypted with the new API key to maintain accessibility. (SuperAdmin only)
  *     tags: [SuperAdmin]
  *     security:
  *       - BearerAuth: []

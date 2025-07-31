@@ -202,6 +202,25 @@ Make sure your `.env` file is properly configured before running the application
 ### Docker Support
 The application can be run using Docker with a multi-stage build process that optimizes the image size and security.
 
+## Security Features
+
+### File Encryption
+- **AES-256-GCM Encryption**: All protected files are encrypted using industry-standard AES-256-GCM encryption
+- **Per-File Keys**: Each file gets its own unique encryption key for enhanced security
+- **Key Encryption**: File keys are encrypted with the user's master key derived from their API key
+- **Zero-Knowledge**: Even administrators cannot access encrypted file contents
+
+### API Key Recovery System
+- **Secure Recovery**: Users can recover their API key using a recovery key
+- **Key Regeneration**: Both API key and recovery key are regenerated during recovery for enhanced security
+- **File Accessibility**: All encrypted files remain accessible after recovery through automatic re-encryption
+- **Master Key Consistency**: The system ensures file keys are re-encrypted with the new API key's master key
+
+### Domain-Based Access Control
+- **Domain Validation**: Files are scoped to specific domains for isolation
+- **Multi-Domain Support**: Users can manage multiple domains with proper access control
+- **API Key Authentication**: Secure API key-based authentication for all operations
+
 ## User Management
 
 ### Create User

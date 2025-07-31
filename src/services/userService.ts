@@ -244,6 +244,56 @@ export class UserService {
       const newRecoveryKeyHash = EncryptionService.hashRecoveryKey(newRecoveryKey, newRecoveryKeySalt);
       const newApiKeyLookupHash = EncryptionService.generateLookupHash(newApiKey);
 
+      // Get all protected files for this user that need re-encryption
+      const protectedFiles = await prisma.file.findMany({
+        where: {
+          isProtected: true,
+          folder: {
+            domain: {
+              userId: user.id
+            }
+          }
+        },
+        select: {
+          id: true,
+          encryptionKey: true,
+          iv: true
+        }
+      });
+
+      // Derive master keys
+      const oldMasterKey = EncryptionService.deriveUserMasterKeyFromRecovery(recoveryKey);
+      const newMasterKey = EncryptionService.deriveUserMasterKey(newApiKey);
+
+      // Re-encrypt all file keys with the new master key
+      console.log(`Re-encrypting ${protectedFiles.length} protected files for user ${user.id}`);
+      
+      const reEncryptionPromises = protectedFiles.map(async (file) => {
+        try {
+          // Decrypt the file key with the old master key (derived from recovery key)
+          const decryptedFileKey = EncryptionService.decryptFileKey(file.encryptionKey!, oldMasterKey);
+          
+          // Re-encrypt the file key with the new master key
+          const reEncryptedFileKey = EncryptionService.encryptFileKey(decryptedFileKey, newMasterKey);
+          
+          // Update the file with the new encrypted key
+          await prisma.file.update({
+            where: { id: file.id },
+            data: {
+              encryptionKey: reEncryptedFileKey.encryptedKey
+            }
+          });
+          
+          console.log(`Successfully re-encrypted file key for file ${file.id}`);
+        } catch (error) {
+          console.error(`Failed to re-encrypt file key for file ${file.id}:`, error);
+          throw new Error(`Failed to re-encrypt file keys. Some files may be inaccessible.`);
+        }
+      });
+
+      // Wait for all re-encryptions to complete
+      await Promise.all(reEncryptionPromises);
+
       // Update user with new API key and recovery key
       await prisma.user.update({
         where: { id: user.id },
