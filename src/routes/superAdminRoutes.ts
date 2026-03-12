@@ -1,7 +1,8 @@
 import { Router, Request, Response } from 'express';
+
+import { superAdminAuth, SuperAdminRequest } from '../middleware/superAdminAuth';
 import { SuperAdminService } from '../services/superAdminService';
 import { UserService } from '../services/userService';
-import { superAdminAuth, SuperAdminRequest } from '../middleware/superAdminAuth';
 
 const router = Router();
 

@@ -1,13 +1,14 @@
-import express from 'express';
+import { PrismaClient } from '@prisma/client';
 import cors from 'cors';
 import dotenv from 'dotenv';
-import { PrismaClient } from '@prisma/client';
-import userRoutes from './routes/userRoutes';
+import express from 'express';
+import swaggerUi from 'swagger-ui-express';
+
+import { specs } from './config/swagger';
 import { errorHandler } from './middleware/errorHandler';
 import fileRoutes from './routes/fileRoutes';
 import superAdminRoutes from './routes/superAdminRoutes';
-import swaggerUi from 'swagger-ui-express';
-import { specs } from './config/swagger';
+import userRoutes from './routes/userRoutes';
 
 dotenv.config();
 

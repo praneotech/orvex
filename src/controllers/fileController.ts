@@ -1,10 +1,12 @@
-import { Request, Response } from 'express';
 import { FileType, StorageProvider } from '@prisma/client';
+import { Response } from 'express';
+import { v4 as uuidv4 } from 'uuid';
+
 import prisma from '../db';
 import storageService from '../services/storageService';
 import { UserService } from '../services/userService';
 import { EncryptionService } from '../utils/encryption';
-import { v4 as uuidv4 } from 'uuid';
+
 
 // POST /api/files/upload
 export const uploadFile = async (req: any, res: Response): Promise<void> => {
@@ -813,7 +815,7 @@ export const downloadFile = async (req: any, res: Response): Promise<void> => {
     }
 
     let fileBuffer = downloadResponse.data;
-    let mimeType = file.mimeType;
+    const mimeType = file.mimeType;
 
     // Decrypt file if it's protected
     if (file.isProtected && file.encryptionKey && file.iv) {

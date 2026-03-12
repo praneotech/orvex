@@ -7,9 +7,9 @@
  * Follow the steps below to get your refresh token.
  */
 
-const readline = require('readline');
-const https = require('https');
 const http = require('http');
+const https = require('https');
+const readline = require('readline');
 const url = require('url');
 
 const rl = readline.createInterface({

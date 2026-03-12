@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client';
-import { EncryptionService } from '../utils/encryption';
+
 import { validateDomains } from '../utils/domainUtils';
+import { EncryptionService } from '../utils/encryption';
 
 const prisma = new PrismaClient();
 

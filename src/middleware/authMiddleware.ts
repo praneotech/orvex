@@ -1,4 +1,5 @@
-import { Request, Response, NextFunction, RequestHandler } from 'express';
+import { Response, NextFunction, RequestHandler } from 'express';
+
 import { UserService } from '../services/userService';
 
 export const validateApiKey: RequestHandler = async (req: any, res: Response, next: NextFunction): Promise<void> => {

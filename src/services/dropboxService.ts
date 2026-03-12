@@ -1,6 +1,7 @@
+import dotenv from 'dotenv';
 import { Dropbox } from 'dropbox';
 import { files } from 'dropbox/types/dropbox_types';
-import dotenv from 'dotenv';
+
 import { BaseStorageProvider, FileMetadata, UploadResponse, FileUrlResponse, DeleteResponse, DownloadResponse, ListFilesResponse } from '../types/storageTypes';
 
 dotenv.config();

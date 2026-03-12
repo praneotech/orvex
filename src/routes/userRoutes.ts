@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+
 import { UserService } from '../services/userService';
 
 const router = Router();

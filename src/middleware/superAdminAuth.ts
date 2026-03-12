@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+
 import { SuperAdminService } from '../services/superAdminService';
 
 export interface SuperAdminRequest extends Request {
